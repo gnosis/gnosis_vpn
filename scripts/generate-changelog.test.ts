@@ -553,7 +553,7 @@ Deno.test("readConfig - includes toolkit repository", () => {
     assertEquals(toolkit?.repo, "gnosis/gnosis_vpn-toolkit");
     assertEquals(toolkit?.previousVersion, "1.2.2");
     assertEquals(toolkit?.currentVersion, "1.2.3");
-    assertEquals(toolkit?.branch, "main");
+    assertEquals(toolkit?.untaggedRef, null);
   });
 });
 
@@ -605,12 +605,13 @@ Deno.test("readConfig - a missing previous version is tolerated on the snapshot 
   });
 });
 
-Deno.test("readConfig - client and app read main, whatever their version", () => {
-  withConfigEnv({ GNOSISVPN_CLIENT_VERSION: "1.0.0-rc.1+pr.1030", GNOSISVPN_APP_VERSION: "0.38.1" }, () => {
+Deno.test("readConfig - only the installer may be untagged, on its package branch", () => {
+  withConfigEnv({ GNOSISVPN_PACKAGE_BRANCH: "release/1.3" }, () => {
     const repositories = readConfig().repositories;
-    assertEquals(repositories.find((r) => r.label === "Client")?.branch, "main");
-    assertEquals(repositories.find((r) => r.label === "App")?.branch, "main");
-    assertEquals(repositories.find((r) => r.label === "Toolkit")?.branch, "main");
+    assertEquals(repositories.find((r) => r.label === "Installer")?.untaggedRef, "release/1.3");
+    assertEquals(repositories.find((r) => r.label === "Client")?.untaggedRef, null);
+    assertEquals(repositories.find((r) => r.label === "App")?.untaggedRef, null);
+    assertEquals(repositories.find((r) => r.label === "Toolkit")?.untaggedRef, null);
   });
 });
 
@@ -651,10 +652,9 @@ function clientConfig(previousVersion: string, currentVersion: string): Config {
     repositories: [{
       repo: "gnosis/gnosis_vpn-client",
       label: "Client",
-      branch: "main",
+      untaggedRef: null,
       previousVersion,
       currentVersion,
-      allowMissingRelease: false,
     }],
     format: "github",
     channel: "stable",
@@ -677,9 +677,8 @@ async function quietly(fn: () => Promise<void>): Promise<void> {
 Deno.test("collectChangelogEntries - lists the PRs between two tags, newest first, whatever their merge dates", async () => {
   await quietly(() =>
     withFetchMock((url) => {
-      if (url.includes("/releases/tags/")) return Response.json({});
       if (url.includes("/compare/v1.3.0...v1.3.1")) {
-        return Response.json({ total_commits: 3, commits: [{ sha: "bump" }, { sha: "c1108" }, { sha: "c1109" }] });
+        return Response.json({ commits: [{ sha: "bump" }, { sha: "c1108" }, { sha: "c1109" }] });
       }
       if (url.endsWith("/commits/bump/pulls")) return Response.json([]);
       if (url.endsWith("/commits/c1108/pulls")) {
@@ -704,7 +703,7 @@ Deno.test("collectChangelogEntries - a +pr version compares the PRs' merge commi
     withFetchMock((url) => {
       if (url.endsWith("/pulls/800")) return Response.json(mergedPR(800, "m800", "chore: earlier"));
       if (url.endsWith("/pulls/801")) return Response.json(mergedPR(801, "m801", "chore(deps): bump edgli"));
-      if (url.includes("/compare/m800...m801")) return Response.json({ total_commits: 1, commits: [{ sha: "m801" }] });
+      if (url.includes("/compare/m800...m801")) return Response.json({ commits: [{ sha: "m801" }] });
       if (url.endsWith("/commits/m801/pulls")) return Response.json([mergedPR(801, "m801", "chore(deps): bump edgli")]);
       throw new Error(`Unexpected GitHub API request: ${url}`);
     }, async () => {
@@ -720,15 +719,14 @@ Deno.test("collectChangelogEntries - an untagged installer release compares up t
     ...config.repositories[0],
     repo: "gnosis/gnosis_vpn",
     label: "Installer",
-    allowMissingRelease: true,
+    untaggedRef: "main",
   };
 
   await quietly(() =>
     withFetchMock((url) => {
-      if (url.endsWith("/releases/tags/v1.3.0")) return Response.json({});
       if (url.endsWith("/releases/tags/v1.3.1")) return new Response("Not Found", { status: 404 });
       if (url.includes("/compare/v1.3.0...main")) {
-        return Response.json({ total_commits: 1, commits: [{ sha: "c981" }] });
+        return Response.json({ commits: [{ sha: "c981" }] });
       }
       if (url.endsWith("/commits/c981/pulls")) return Response.json([mergedPR(981, "c981", "ci(ipfs): bump")]);
       throw new Error(`Unexpected GitHub API request: ${url}`);
@@ -743,12 +741,11 @@ Deno.test("collectChangelogEntries - follows compare pages until every commit is
   const firstPage = Array.from({ length: 100 }, (_, i) => ({ sha: `p1-${i}` }));
   await quietly(() =>
     withFetchMock((url) => {
-      if (url.includes("/releases/tags/")) return Response.json({});
       if (url.includes("/compare/") && url.endsWith("page=1")) {
-        return Response.json({ total_commits: 101, commits: firstPage });
+        return Response.json({ commits: firstPage });
       }
       if (url.includes("/compare/") && url.endsWith("page=2")) {
-        return Response.json({ total_commits: 101, commits: [{ sha: "last" }] });
+        return Response.json({ commits: [{ sha: "last" }] });
       }
       if (url.endsWith("/commits/last/pulls")) {
         return Response.json([mergedPR(5, "last", "fix: last")]);

@@ -2,8 +2,7 @@
 
 // Generate Release Notes
 //
-// This script generates comprehensive release notes by aggregating changes from:
-// - client, app, toolkit and installer: PRs merged between the previous and current version's commits
+// Aggregates the PRs merged between the previous and current version of the client, app, toolkit and installer.
 //
 // Example:
 //   GNOSISVPN_PREVIOUS_PACKAGE_VERSION=0.56.4 \
@@ -26,13 +25,12 @@
 interface RepoConfig {
   repo: string;
   label: string;
-  // Ref for a current version that has no tag yet, i.e. the installer release being built.
-  branch: string;
+  // Ref for a current version with no tag yet, i.e. the installer release being built; null when always tagged.
+  untaggedRef: string | null;
   // null when this line has never built before; select_previous_version() in
   // scripts/resolve-build-versions.sh emits an empty value on purpose to say so.
   previousVersion: string | null;
   currentVersion: string;
-  allowMissingRelease: boolean;
 }
 
 export interface Config {
@@ -77,7 +75,6 @@ interface GitHubPR {
 }
 
 interface GitHubComparison {
-  total_commits: number;
   commits: { sha: string }[];
 }
 
@@ -185,13 +182,12 @@ async function resolveVersionRef(
   config: Config,
   repo: string,
   version: string,
-  fallbackRef: string,
-  allowMissingRelease: boolean,
+  untaggedRef: string | null,
 ): Promise<string> {
   if (version.includes("+pr.")) {
     const prNumber = version.split("+pr.")[1];
     const pr = (await ghApiCall(config, repo, `/pulls/${prNumber}`)) as GitHubPR;
-    if (!pr.merged_at || !pr.merge_commit_sha) {
+    if (!pr.merge_commit_sha) {
       log("ERROR", `PR #${prNumber} for ${repo} is not merged. Cannot resolve version ${version}.`);
       Deno.exit(1);
     }
@@ -202,14 +198,11 @@ async function resolveVersionRef(
     return version.split("+commit.")[1];
   }
 
-  if (!/^v?\d+\.\d+\.\d+$/.test(version)) {
-    return fallbackRef;
-  }
-
   const tag = vTag(version);
-  const release = await ghApiCall(config, repo, `/releases/tags/${tag}`, allowMissingRelease);
-  // The installer release being built has no tag yet.
-  return release ? tag : fallbackRef;
+  if (untaggedRef === null) return tag;
+
+  const release = await ghApiCall(config, repo, `/releases/tags/${tag}`, true);
+  return release ? tag : untaggedRef;
 }
 
 // --- Backports ---
@@ -284,8 +277,7 @@ async function fetchCommitsBetween(config: Config, repo: string, baseRef: string
     )) as GitHubComparison;
     shas.push(...comparison.commits.map((c) => c.sha));
 
-    const isLastPage = comparison.commits.length < COMPARE_PAGE_SIZE || shas.length >= comparison.total_commits;
-    if (isLastPage) return shas;
+    if (comparison.commits.length < COMPARE_PAGE_SIZE) return shas;
   }
 }
 
@@ -305,7 +297,7 @@ async function fetchMergedPRs(
   for (const sha of shas.reverse()) {
     const candidates = (await ghApiCall(config, repoName, `/commits/${sha}/pulls`)) as GitHubPR[];
     // A commit also lists unmerged PRs that contain it; only the PR that merged it counts.
-    const pr = candidates.find((candidate) => candidate.merge_commit_sha === sha && candidate.merged_at);
+    const pr = candidates.find((candidate) => candidate.merge_commit_sha === sha);
     if (!pr?.merged_at) continue;
 
     const labels = pr.labels.map((l) => l.name).join(", ");
@@ -690,34 +682,30 @@ export function readConfig(): Config {
       {
         repo: "gnosis/gnosis_vpn",
         label: "Installer",
-        branch: Deno.env.get("GNOSISVPN_PACKAGE_BRANCH") || "main",
+        untaggedRef: Deno.env.get("GNOSISVPN_PACKAGE_BRANCH") || "main",
         previousVersion: previousPackageVersion,
         currentVersion: currentPackageVersion,
-        allowMissingRelease: true, // Allow missing release for installer since it may not be created yet
       },
       {
         repo: "gnosis/gnosis_vpn-client",
         label: "Client",
-        branch: "main",
+        untaggedRef: null,
         previousVersion: previousCliVersion,
         currentVersion: currentCliVersion,
-        allowMissingRelease: false,
       },
       {
         repo: "gnosis/gnosis_vpn-app",
         label: "App",
-        branch: "main",
+        untaggedRef: null,
         previousVersion: previousAppVersion,
         currentVersion: currentAppVersion,
-        allowMissingRelease: false,
       },
       {
         repo: "gnosis/gnosis_vpn-toolkit",
         label: "Toolkit",
-        branch: "main",
+        untaggedRef: null,
         previousVersion: previousToolkitVersion,
         currentVersion: currentToolkitVersion,
-        allowMissingRelease: false,
       },
     ],
     format: format as Config["format"],
@@ -730,16 +718,15 @@ export function readConfig(): Config {
 export async function collectChangelogEntries(config: Config): Promise<ChangelogEntry[]> {
   const allEntries: ChangelogEntry[] = [];
 
-  for (const { repo, label, branch, previousVersion, currentVersion, allowMissingRelease } of config.repositories) {
+  for (const { repo, label, untaggedRef, previousVersion, currentVersion } of config.repositories) {
     if (previousVersion === null) {
       log("INFO", `${label}: no previous version on this line, skipping its PR range`);
       continue;
     }
     if (previousVersion === currentVersion) continue;
 
-    // The previous version always exists, so it never falls back to the branch.
-    const baseRef = await resolveVersionRef(config, repo, previousVersion, branch, false);
-    const headRef = await resolveVersionRef(config, repo, currentVersion, branch, allowMissingRelease);
+    const baseRef = await resolveVersionRef(config, repo, previousVersion, null);
+    const headRef = await resolveVersionRef(config, repo, currentVersion, untaggedRef);
     const entries = await fetchMergedPRs(config, repo, baseRef, headRef, label);
     allEntries.push(...entries);
   }
@@ -753,8 +740,8 @@ async function main(): Promise<void> {
   const config = readConfig();
 
   console.error("Generating release notes...");
-  for (const { label, previousVersion, currentVersion, branch } of config.repositories) {
-    console.error(`  ${label}: ${previousVersion ?? "(none)"} -> ${currentVersion} (untagged: ${branch})`);
+  for (const { label, previousVersion, currentVersion, untaggedRef } of config.repositories) {
+    console.error(`  ${label}: ${previousVersion ?? "(none)"} -> ${currentVersion} (untagged: ${untaggedRef ?? "-"})`);
   }
   console.error(`  Format: ${config.format}`);
   console.error("");
