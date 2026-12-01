@@ -758,3 +758,16 @@ Deno.test("collectChangelogEntries - follows compare pages until every commit is
     })
   );
 });
+
+Deno.test("collectChangelogEntries - prerelease component tags compare tag to tag", async () => {
+  await quietly(() =>
+    withFetchMock((url) => {
+      if (url.includes("/compare/v1.0.0-rc.1...v1.0.0-rc.2")) return Response.json({ commits: [{ sha: "c7" }] });
+      if (url.endsWith("/commits/c7/pulls")) return Response.json([mergedPR(7, "c7", "fix: rc change")]);
+      throw new Error(`Unexpected GitHub API request: ${url}`);
+    }, async () => {
+      const entries = await collectChangelogEntries(clientConfig("1.0.0-rc.1", "1.0.0-rc.2"));
+      assertEquals(entries.map((entry) => entry.id), ["7"]);
+    })
+  );
+});
