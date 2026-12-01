@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import {
   type ChangelogEntry,
   collectChangelogEntries,
@@ -528,7 +528,7 @@ function withConfigEnv(env: Record<string, string | null>, fn: () => void): void
   const keys = [
     ...Object.keys(BASE_CONFIG_ENV),
     "GNOSISVPN_CHANGELOG_FORMAT",
-    "GNOSISVPN_PACKAGE_BRANCH",
+    "GITHUB_SHA",
     "GNOSISVPN_CHANNEL",
   ];
   const saved = keys.map((key) => [key, Deno.env.get(key)] as const);
@@ -605,10 +605,10 @@ Deno.test("readConfig - a missing previous version is tolerated on the snapshot 
   });
 });
 
-Deno.test("readConfig - only the installer may be untagged, on its package branch", () => {
-  withConfigEnv({ GNOSISVPN_PACKAGE_BRANCH: "release/1.3" }, () => {
+Deno.test("readConfig - only the installer may be untagged, on the built commit", () => {
+  withConfigEnv({ GITHUB_SHA: "abc123" }, () => {
     const repositories = readConfig().repositories;
-    assertEquals(repositories.find((r) => r.label === "Installer")?.untaggedRef, "release/1.3");
+    assertEquals(repositories.find((r) => r.label === "Installer")?.untaggedRef, "abc123");
     assertEquals(repositories.find((r) => r.label === "Client")?.untaggedRef, null);
     assertEquals(repositories.find((r) => r.label === "App")?.untaggedRef, null);
     assertEquals(repositories.find((r) => r.label === "Toolkit")?.untaggedRef, null);
@@ -770,4 +770,30 @@ Deno.test("collectChangelogEntries - prerelease component tags compare tag to ta
       assertEquals(entries.map((entry) => entry.id), ["7"]);
     })
   );
+});
+
+Deno.test("collectChangelogEntries - an unmerged +pr version stops the run", async () => {
+  const originalExit = Deno.exit;
+  Deno.exit = (code?: number): never => {
+    throw new Error(`exit ${code}`);
+  };
+  try {
+    await quietly(() =>
+      withFetchMock((url) => {
+        if (url.endsWith("/pulls/800")) return Response.json(mergedPR(800, "m800", "chore: earlier"));
+        if (url.endsWith("/pulls/801")) {
+          return Response.json({ ...mergedPR(801, "test-merge", "chore: open"), state: "open", merged_at: null });
+        }
+        throw new Error(`Unexpected GitHub API request: ${url}`);
+      }, async () => {
+        await assertRejects(
+          () => collectChangelogEntries(clientConfig("0.96.1+pr.800", "0.96.1+pr.801")),
+          Error,
+          "exit 1",
+        );
+      })
+    );
+  } finally {
+    Deno.exit = originalExit;
+  }
 });

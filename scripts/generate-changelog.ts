@@ -187,7 +187,8 @@ async function resolveVersionRef(
   if (version.includes("+pr.")) {
     const prNumber = version.split("+pr.")[1];
     const pr = (await ghApiCall(config, repo, `/pulls/${prNumber}`)) as GitHubPR;
-    if (!pr.merge_commit_sha) {
+    // An open PR already carries a test-merge sha.
+    if (!pr.merged_at || !pr.merge_commit_sha) {
       log("ERROR", `PR #${prNumber} for ${repo} is not merged. Cannot resolve version ${version}.`);
       Deno.exit(1);
     }
@@ -682,7 +683,8 @@ export function readConfig(): Config {
       {
         repo: "gnosis/gnosis_vpn",
         label: "Installer",
-        untaggedRef: Deno.env.get("GNOSISVPN_PACKAGE_BRANCH") || "main",
+        // The built commit, so a release branch's notes match what shipped there.
+        untaggedRef: Deno.env.get("GITHUB_SHA") || "main",
         previousVersion: previousPackageVersion,
         currentVersion: currentPackageVersion,
       },
