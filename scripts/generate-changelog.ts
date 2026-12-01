@@ -3,8 +3,7 @@
 // Generate Release Notes
 //
 // This script generates comprehensive release notes by aggregating changes from:
-// - gnosis_vpn-client, -app and -toolkit, and the gnosis_vpn Installer repository:
-//   the PRs whose merge commits are reachable from the current version and not from the previous one
+// - client, app, toolkit and installer: PRs merged between the previous and current version's commits
 //
 // Example:
 //   GNOSISVPN_PREVIOUS_PACKAGE_VERSION=0.56.4 \
