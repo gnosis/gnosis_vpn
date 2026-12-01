@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import {
   type ChangelogEntry,
   collectChangelogEntries,
@@ -13,7 +13,6 @@ import {
   readConfig,
   rfc2822Date,
   rpmFormat,
-  validateIso8601Date,
   zulipFormat,
 } from "./generate-changelog.ts";
 
@@ -30,29 +29,6 @@ function makeEntry(overrides: Partial<ChangelogEntry> = {}): ChangelogEntry {
     component: overrides.component ?? "Client",
   };
 }
-
-// --- validateIso8601Date ---
-
-Deno.test("validateIso8601Date - valid timestamps", () => {
-  assertEquals(validateIso8601Date("2024-01-15T10:30:00Z"), true);
-  assertEquals(validateIso8601Date("2024-12-31T23:59:59Z"), true);
-  assertEquals(validateIso8601Date("2024-01-01T00:00:00+00:00"), true);
-  assertEquals(validateIso8601Date("2024-06-15T12:00:00-05:00"), true);
-});
-
-Deno.test("validateIso8601Date - fractional seconds", () => {
-  assertEquals(validateIso8601Date("2024-01-15T10:30:00.000Z"), true);
-  assertEquals(validateIso8601Date("2024-01-15T10:30:00.123456Z"), true);
-  assertEquals(validateIso8601Date("2024-01-15T10:30:00.1Z"), true);
-});
-
-Deno.test("validateIso8601Date - invalid strings", () => {
-  assertEquals(validateIso8601Date(""), false);
-  assertEquals(validateIso8601Date("not-a-date"), false);
-  assertEquals(validateIso8601Date("2024-01-15"), false);
-  assertEquals(validateIso8601Date("2024-01-15T10:30:00"), false);
-  assertEquals(validateIso8601Date("Jan 15, 2024"), false);
-});
 
 // --- extractChangelogType ---
 
@@ -552,7 +528,7 @@ function withConfigEnv(env: Record<string, string | null>, fn: () => void): void
   const keys = [
     ...Object.keys(BASE_CONFIG_ENV),
     "GNOSISVPN_CHANGELOG_FORMAT",
-    "GNOSISVPN_PACKAGE_BRANCH",
+    "GITHUB_SHA",
     "GNOSISVPN_CHANNEL",
   ];
   const saved = keys.map((key) => [key, Deno.env.get(key)] as const);
@@ -577,7 +553,7 @@ Deno.test("readConfig - includes toolkit repository", () => {
     assertEquals(toolkit?.repo, "gnosis/gnosis_vpn-toolkit");
     assertEquals(toolkit?.previousVersion, "1.2.2");
     assertEquals(toolkit?.currentVersion, "1.2.3");
-    assertEquals(toolkit?.branch, "main");
+    assertEquals(toolkit?.untaggedRef, null);
   });
 });
 
@@ -629,12 +605,13 @@ Deno.test("readConfig - a missing previous version is tolerated on the snapshot 
   });
 });
 
-Deno.test("readConfig - client and app read main, whatever their version", () => {
-  withConfigEnv({ GNOSISVPN_CLIENT_VERSION: "1.0.0-rc.1+pr.1030", GNOSISVPN_APP_VERSION: "0.38.1" }, () => {
+Deno.test("readConfig - only the installer may be untagged, on the built commit", () => {
+  withConfigEnv({ GITHUB_SHA: "abc123" }, () => {
     const repositories = readConfig().repositories;
-    assertEquals(repositories.find((r) => r.label === "Client")?.branch, "main");
-    assertEquals(repositories.find((r) => r.label === "App")?.branch, "main");
-    assertEquals(repositories.find((r) => r.label === "Toolkit")?.branch, "main");
+    assertEquals(repositories.find((r) => r.label === "Installer")?.untaggedRef, "abc123");
+    assertEquals(repositories.find((r) => r.label === "Client")?.untaggedRef, null);
+    assertEquals(repositories.find((r) => r.label === "App")?.untaggedRef, null);
+    assertEquals(repositories.find((r) => r.label === "Toolkit")?.untaggedRef, null);
   });
 });
 
@@ -657,64 +634,166 @@ async function withFetchMock(
   }
 }
 
-Deno.test("snapshot changelog includes a PR merged into the version PR's release branch", async () => {
-  const config: Config = {
+function mergedPR(number: number, mergeCommit: string, title: string) {
+  return {
+    number,
+    title,
+    body: null,
+    state: "closed",
+    merged_at: "2026-11-30T19:00:00Z",
+    merge_commit_sha: mergeCommit,
+    user: { login: "dev" },
+    labels: [],
+  };
+}
+
+function clientConfig(previousVersion: string, currentVersion: string): Config {
+  return {
     repositories: [{
       repo: "gnosis/gnosis_vpn-client",
       label: "Client",
-      branch: "main",
-      previousVersion: "0.96.1+pr.800",
-      currentVersion: "0.96.1+pr.801",
-      allowMissingRelease: false,
+      untaggedRef: null,
+      previousVersion,
+      currentVersion,
     }],
-    format: "zulip",
-    channel: "snapshot",
+    format: "github",
+    channel: "stable",
     ghApiMaxAttempts: 1,
     ghToken: "test-token",
   };
+}
 
+async function quietly(fn: () => Promise<void>): Promise<void> {
   const originalConsoleError = console.error;
   console.error = () => {};
   try {
-    await withFetchMock((url) => {
-      if (url.endsWith("/pulls/800")) {
-        return Response.json({ merged_at: "2026-09-14T15:00:00Z" });
-      }
-      if (url.endsWith("/pulls/801")) {
-        return Response.json({
-          merged_at: "2026-09-14T17:06:54Z",
-          base: { ref: "release/hoprdv4" },
-        });
-      }
-      if (url.includes("/pulls?")) {
-        return Response.json([{
-          number: 801,
-          title: "chore(deps): bump edgli + hopr-lib to v4-line HEAD (reply-opener LRU fix)",
-          state: "closed",
-          merged_at: "2026-09-14T17:06:54Z",
-          user: { login: "Teebor-Choka" },
-          labels: [],
-        }]);
-      }
-      throw new Error(`Unexpected GitHub API request: ${url}`);
-    }, async (urls) => {
-      const entries = await collectChangelogEntries(config);
-
-      assertEquals(urls.some((url) => url.includes("base=release/hoprdv4")), true);
-      assertEquals(entries.map((entry) => entry.id), ["801"]);
-
-      const announcement = zulipFormat(
-        entries,
-        "1.0.1-0.20260914180352",
-        "1.0.0+20260914180352",
-        "1.0.0^20260914180352",
-        "0.96.1+pr.801",
-        "0.0.0",
-        "0.0.0",
-      );
-      assertEquals(announcement.includes("[#801](https://github.com/gnosis/gnosis_vpn-client/pull/801)"), true);
-    });
+    await fn();
   } finally {
     console.error = originalConsoleError;
+  }
+}
+
+// v1.3.1: tag dates are commit dates, the merge queue set later merged_at values, and date windows got both ends wrong.
+Deno.test("collectChangelogEntries - lists the PRs between two tags, newest first, whatever their merge dates", async () => {
+  await quietly(() =>
+    withFetchMock((url) => {
+      if (url.includes("/compare/v1.3.0...v1.3.1")) {
+        return Response.json({ commits: [{ sha: "bump" }, { sha: "c1108" }, { sha: "c1109" }] });
+      }
+      if (url.endsWith("/commits/bump/pulls")) return Response.json([]);
+      if (url.endsWith("/commits/c1108/pulls")) {
+        return Response.json([
+          { ...mergedPR(1200, "other", "feat: unmerged PR that contains the commit"), merged_at: null },
+          mergedPR(1108, "c1108", "fix: expect all events from blokli in snapshot"),
+        ]);
+      }
+      if (url.endsWith("/commits/c1109/pulls")) {
+        return Response.json([mergedPR(1109, "c1109", "chore: bump to latest edge-client")]);
+      }
+      throw new Error(`Unexpected GitHub API request: ${url}`);
+    }, async () => {
+      const entries = await collectChangelogEntries(clientConfig("1.3.0", "1.3.1"));
+      assertEquals(entries.map((entry) => entry.id), ["1109", "1108"]);
+    })
+  );
+});
+
+Deno.test("collectChangelogEntries - a +pr version compares the PRs' merge commits, also on a release branch", async () => {
+  await quietly(() =>
+    withFetchMock((url) => {
+      if (url.endsWith("/pulls/800")) return Response.json(mergedPR(800, "m800", "chore: earlier"));
+      if (url.endsWith("/pulls/801")) return Response.json(mergedPR(801, "m801", "chore(deps): bump edgli"));
+      if (url.includes("/compare/m800...m801")) return Response.json({ commits: [{ sha: "m801" }] });
+      if (url.endsWith("/commits/m801/pulls")) return Response.json([mergedPR(801, "m801", "chore(deps): bump edgli")]);
+      throw new Error(`Unexpected GitHub API request: ${url}`);
+    }, async () => {
+      const entries = await collectChangelogEntries(clientConfig("0.96.1+pr.800", "0.96.1+pr.801"));
+      assertEquals(entries.map((entry) => entry.id), ["801"]);
+    })
+  );
+});
+
+Deno.test("collectChangelogEntries - an untagged installer release compares up to its branch", async () => {
+  const config = clientConfig("1.3.0", "1.3.1");
+  config.repositories[0] = {
+    ...config.repositories[0],
+    repo: "gnosis/gnosis_vpn",
+    label: "Installer",
+    untaggedRef: "main",
+  };
+
+  await quietly(() =>
+    withFetchMock((url) => {
+      if (url.endsWith("/releases/tags/v1.3.1")) return new Response("Not Found", { status: 404 });
+      if (url.includes("/compare/v1.3.0...main")) {
+        return Response.json({ commits: [{ sha: "c981" }] });
+      }
+      if (url.endsWith("/commits/c981/pulls")) return Response.json([mergedPR(981, "c981", "ci(ipfs): bump")]);
+      throw new Error(`Unexpected GitHub API request: ${url}`);
+    }, async () => {
+      const entries = await collectChangelogEntries(config);
+      assertEquals(entries.map((entry) => entry.id), ["981"]);
+    })
+  );
+});
+
+Deno.test("collectChangelogEntries - follows compare pages until every commit is seen", async () => {
+  const firstPage = Array.from({ length: 100 }, (_, i) => ({ sha: `p1-${i}` }));
+  await quietly(() =>
+    withFetchMock((url) => {
+      if (url.includes("/compare/") && url.endsWith("page=1")) {
+        return Response.json({ commits: firstPage });
+      }
+      if (url.includes("/compare/") && url.endsWith("page=2")) {
+        return Response.json({ commits: [{ sha: "last" }] });
+      }
+      if (url.endsWith("/commits/last/pulls")) {
+        return Response.json([mergedPR(5, "last", "fix: last")]);
+      }
+      if (url.includes("/commits/p1-")) return Response.json([]);
+      throw new Error(`Unexpected GitHub API request: ${url}`);
+    }, async () => {
+      const entries = await collectChangelogEntries(clientConfig("1.3.0", "1.3.1"));
+      assertEquals(entries.map((entry) => entry.id), ["5"]);
+    })
+  );
+});
+
+Deno.test("collectChangelogEntries - prerelease component tags compare tag to tag", async () => {
+  await quietly(() =>
+    withFetchMock((url) => {
+      if (url.includes("/compare/v1.0.0-rc.1...v1.0.0-rc.2")) return Response.json({ commits: [{ sha: "c7" }] });
+      if (url.endsWith("/commits/c7/pulls")) return Response.json([mergedPR(7, "c7", "fix: rc change")]);
+      throw new Error(`Unexpected GitHub API request: ${url}`);
+    }, async () => {
+      const entries = await collectChangelogEntries(clientConfig("1.0.0-rc.1", "1.0.0-rc.2"));
+      assertEquals(entries.map((entry) => entry.id), ["7"]);
+    })
+  );
+});
+
+Deno.test("collectChangelogEntries - an unmerged +pr version stops the run", async () => {
+  const originalExit = Deno.exit;
+  Deno.exit = (code?: number): never => {
+    throw new Error(`exit ${code}`);
+  };
+  try {
+    await quietly(() =>
+      withFetchMock((url) => {
+        if (url.endsWith("/pulls/800")) return Response.json(mergedPR(800, "m800", "chore: earlier"));
+        if (url.endsWith("/pulls/801")) {
+          return Response.json({ ...mergedPR(801, "test-merge", "chore: open"), state: "open", merged_at: null });
+        }
+        throw new Error(`Unexpected GitHub API request: ${url}`);
+      }, async () => {
+        await assertRejects(
+          () => collectChangelogEntries(clientConfig("0.96.1+pr.800", "0.96.1+pr.801")),
+          Error,
+          "exit 1",
+        );
+      })
+    );
+  } finally {
+    Deno.exit = originalExit;
   }
 });

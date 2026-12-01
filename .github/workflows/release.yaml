@@ -83,8 +83,6 @@ jobs:
           # Keeps the stable line strict: a missing GNOSISVPN_*_RELEASE_VERSION must fail here
           # rather than yield release notes that silently omit a component.
           GNOSISVPN_CHANNEL: stable
-          # Installer PRs come from the dispatching ref so a release branch's notes match what shipped there.
-          GNOSISVPN_PACKAGE_BRANCH: ${{ github.ref_name }}
       - name: Generate GitHub App token
         id: bot-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0

@@ -2,11 +2,7 @@
 
 // Generate Release Notes
 //
-// This script generates comprehensive release notes by aggregating changes from:
-// - gnosis_vpn-client repository (merged PRs between dates)
-// - gnosis_vpn-app repository (merged PRs between dates)
-// - gnosis_vpn-toolkit repository (merged PRs between dates)
-// - gnosis_vpn Installer repository (merged PRs since last release)
+// Aggregates the PRs merged between the previous and current version of the client, app, toolkit and installer.
 //
 // Example:
 //   GNOSISVPN_PREVIOUS_PACKAGE_VERSION=0.56.4 \
@@ -29,13 +25,12 @@
 interface RepoConfig {
   repo: string;
   label: string;
-  // PR `base=` filter when the version names no branch itself (a `+pr.N` version uses its PR's base).
-  branch: string;
+  // Ref for a current version with no tag yet, i.e. the installer release being built; null when always tagged.
+  untaggedRef: string | null;
   // null when this line has never built before; select_previous_version() in
   // scripts/resolve-build-versions.sh emits an empty value on purpose to say so.
   previousVersion: string | null;
   currentVersion: string;
-  allowMissingRelease: boolean;
 }
 
 export interface Config {
@@ -74,47 +69,19 @@ interface GitHubPR {
   body: string | null;
   state: string;
   merged_at: string | null;
+  merge_commit_sha: string | null;
   user: { login: string };
   labels: { name: string }[];
-  base?: { ref: string };
 }
 
-interface VersionMetadata {
-  date: string;
-  baseBranch?: string;
-}
-
-interface GitHubCommit {
-  commit: {
-    committer: {
-      date: string;
-    };
-  };
-}
-
-interface GitHubRelease {
-  created_at: string;
-  tag_name: string;
+interface GitHubComparison {
+  commits: { sha: string }[];
 }
 
 // --- Logging ---
 
 function log(level: string, message: string): void {
   console.error(`[${level}] ${message}`);
-}
-
-// --- Date Validation ---
-
-export function validateIso8601Date(dateString: string): boolean {
-  if (!dateString) return false;
-
-  const iso8601Regex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-  if (!iso8601Regex.test(dateString)) return false;
-
-  const parsed = Date.parse(dateString);
-  if (isNaN(parsed)) return false;
-
-  return true;
 }
 
 // Component versions carry the exact registry tag, which may or may not be
@@ -208,58 +175,35 @@ async function ghApiCall(
   Deno.exit(1);
 }
 
-// --- Version Metadata Fetcher ---
+// --- Version Refs ---
 
-async function getVersionMetadata(
+// Dates can't bound a release: a tag's date is its commit's date, while a merge queue sets a later merged_at.
+async function resolveVersionRef(
   config: Config,
   repo: string,
   version: string,
-  allowMissingRelease: boolean,
-): Promise<VersionMetadata> {
-  log("DEBUG", `Fetching version date for ${repo} ${version}`);
-  let date = "";
-  let baseBranch: string | undefined;
-  if (`${version}`.includes("+pr.")) {
-    log("DEBUG", `Getting version date from PR number in version string`);
+  untaggedRef: string | null,
+): Promise<string> {
+  if (version.includes("+pr.")) {
     const prNumber = version.split("+pr.")[1];
     const pr = (await ghApiCall(config, repo, `/pulls/${prNumber}`)) as GitHubPR;
-    if (pr.merged_at) {
-      date = pr.merged_at;
-      baseBranch = pr.base?.ref;
-    } else {
-      log(
-        "ERROR",
-        `PR #${prNumber} for ${repo} is not merged. Cannot determine version date.`,
-      );
+    // An open PR already carries a test-merge sha.
+    if (!pr.merged_at || !pr.merge_commit_sha) {
+      log("ERROR", `PR #${prNumber} for ${repo} is not merged. Cannot resolve version ${version}.`);
       Deno.exit(1);
     }
-  } else if (`${version}`.includes("+commit.")) {
-    log("DEBUG", `Getting version date from commit hash in version string`);
-    const commitHash = version.split("+commit.")[1];
-    const commit = (await ghApiCall(config, repo, `/commits/${commitHash}`)) as GitHubCommit;
-    date = commit.commit.committer.date;
-  } else if (/^v?\d+\.\d+\.\d+$/.test(`${version}`)) {
-    log("DEBUG", `Getting version date from release tag`);
-    const tag = vTag(`${version}`);
-    const release = (await ghApiCall(config, repo, `/releases/tags/${tag}`, allowMissingRelease)) as
-      | GitHubRelease
-      | null;
-    // Release may not exist yet if this is the currentVersion being created in this workflow run.
-    date = release?.created_at ?? new Date().toISOString();
-  } else {
-    date = new Date().toISOString();
+    return pr.merge_commit_sha;
   }
 
-  if (!validateIso8601Date(date)) {
-    log("ERROR", `Invalid or empty version date for ${repo}/${version}: '${date}'`);
-    log(
-      "ERROR",
-      "Expected ISO8601 timestamp format (e.g., 2024-01-15T10:30:00Z)",
-    );
-    Deno.exit(1);
+  if (version.includes("+commit.")) {
+    return version.split("+commit.")[1];
   }
 
-  return { date, baseBranch };
+  const tag = vTag(version);
+  if (untaggedRef === null) return tag;
+
+  const release = await ghApiCall(config, repo, `/releases/tags/${tag}`, true);
+  return release ? tag : untaggedRef;
 }
 
 // --- Backports ---
@@ -322,39 +266,44 @@ async function resolveBackport(
 
 // --- PR Fetcher ---
 
+const COMPARE_PAGE_SIZE = 100;
+
+async function fetchCommitsBetween(config: Config, repo: string, baseRef: string, headRef: string): Promise<string[]> {
+  const shas: string[] = [];
+  for (let page = 1;; page++) {
+    const comparison = (await ghApiCall(
+      config,
+      repo,
+      `/compare/${baseRef}...${headRef}?per_page=${COMPARE_PAGE_SIZE}&page=${page}`,
+    )) as GitHubComparison;
+    shas.push(...comparison.commits.map((c) => c.sha));
+
+    if (comparison.commits.length < COMPARE_PAGE_SIZE) return shas;
+  }
+}
+
 async function fetchMergedPRs(
   config: Config,
   repoName: string,
-  startDate: string,
-  endDate: string,
+  baseRef: string,
+  headRef: string,
   component: string,
-  branch: string,
 ): Promise<ChangelogEntry[]> {
-  if (!startDate || !endDate || startDate === endDate) {
-    return [];
-  }
+  log("INFO", `Fetching PRs for ${component} between ${baseRef} and ${headRef}...`);
 
-  log(
-    "INFO",
-    `Fetching PRs for ${component} (branch: ${branch}) between ${startDate} and ${endDate}...`,
-  );
-
-  const prs = (await ghApiCall(
-    config,
-    repoName,
-    `/pulls?state=closed&base=${branch}&sort=updated&direction=desc&per_page=100`,
-  )) as GitHubPR[];
-
+  const shas = await fetchCommitsBetween(config, repoName, baseRef, headRef);
   const entries: ChangelogEntry[] = [];
 
-  for (const pr of prs) {
-    if (!pr.merged_at) continue;
-    if (pr.merged_at <= startDate || pr.merged_at > endDate) continue;
+  // Newest first, matching the order the notes have always used.
+  for (const sha of shas.reverse()) {
+    const candidates = (await ghApiCall(config, repoName, `/commits/${sha}/pulls`)) as GitHubPR[];
+    // A commit also lists unmerged PRs that contain it; only the PR that merged it counts.
+    const pr = candidates.find((candidate) => candidate.merge_commit_sha === sha);
+    if (!pr?.merged_at) continue;
 
     const labels = pr.labels.map((l) => l.name).join(", ");
     const state = pr.state.toLowerCase();
-    const mergedDate = pr.merged_at.split("T")[0] ||
-      new Date().toISOString().split("T")[0];
+    const mergedDate = pr.merged_at.split("T")[0];
     const { title, author } = await resolveBackport(config, repoName, pr);
     const changelogType = extractChangelogType(title);
 
@@ -734,34 +683,31 @@ export function readConfig(): Config {
       {
         repo: "gnosis/gnosis_vpn",
         label: "Installer",
-        branch: Deno.env.get("GNOSISVPN_PACKAGE_BRANCH") || "main",
+        // The built commit, so a release branch's notes match what shipped there.
+        untaggedRef: Deno.env.get("GITHUB_SHA") || "main",
         previousVersion: previousPackageVersion,
         currentVersion: currentPackageVersion,
-        allowMissingRelease: true, // Allow missing release for installer since it may not be created yet
       },
       {
         repo: "gnosis/gnosis_vpn-client",
         label: "Client",
-        branch: "main",
+        untaggedRef: null,
         previousVersion: previousCliVersion,
         currentVersion: currentCliVersion,
-        allowMissingRelease: false,
       },
       {
         repo: "gnosis/gnosis_vpn-app",
         label: "App",
-        branch: "main",
+        untaggedRef: null,
         previousVersion: previousAppVersion,
         currentVersion: currentAppVersion,
-        allowMissingRelease: false,
       },
       {
         repo: "gnosis/gnosis_vpn-toolkit",
         label: "Toolkit",
-        branch: "main",
+        untaggedRef: null,
         previousVersion: previousToolkitVersion,
         currentVersion: currentToolkitVersion,
-        allowMissingRelease: false,
       },
     ],
     format: format as Config["format"],
@@ -774,29 +720,16 @@ export function readConfig(): Config {
 export async function collectChangelogEntries(config: Config): Promise<ChangelogEntry[]> {
   const allEntries: ChangelogEntry[] = [];
 
-  for (const { repo, label, branch, previousVersion, currentVersion, allowMissingRelease } of config.repositories) {
+  for (const { repo, label, untaggedRef, previousVersion, currentVersion } of config.repositories) {
     if (previousVersion === null) {
       log("INFO", `${label}: no previous version on this line, skipping its PR range`);
       continue;
     }
     if (previousVersion === currentVersion) continue;
 
-    const previousVersionMetadata = await getVersionMetadata(config, repo, previousVersion, false);
-    const currentVersionMetadata = await getVersionMetadata(config, repo, currentVersion, allowMissingRelease);
-    const effectiveBranch = currentVersionMetadata.baseBranch ?? branch;
-    log(
-      "INFO",
-      `${label} date range: ${previousVersionMetadata.date} to ${currentVersionMetadata.date} (base: ${effectiveBranch})`,
-    );
-
-    const entries = await fetchMergedPRs(
-      config,
-      repo,
-      previousVersionMetadata.date,
-      currentVersionMetadata.date,
-      label,
-      effectiveBranch,
-    );
+    const baseRef = await resolveVersionRef(config, repo, previousVersion, null);
+    const headRef = await resolveVersionRef(config, repo, currentVersion, untaggedRef);
+    const entries = await fetchMergedPRs(config, repo, baseRef, headRef, label);
     allEntries.push(...entries);
   }
 
@@ -809,8 +742,8 @@ async function main(): Promise<void> {
   const config = readConfig();
 
   console.error("Generating release notes...");
-  for (const { label, previousVersion, currentVersion, branch } of config.repositories) {
-    console.error(`  ${label}: ${previousVersion ?? "(none)"} -> ${currentVersion} (fallback base: ${branch})`);
+  for (const { label, previousVersion, currentVersion, untaggedRef } of config.repositories) {
+    console.error(`  ${label}: ${previousVersion ?? "(none)"} -> ${currentVersion} (untagged: ${untaggedRef ?? "-"})`);
   }
   console.error(`  Format: ${config.format}`);
   console.error("");
