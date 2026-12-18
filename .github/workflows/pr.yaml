@@ -25,6 +25,7 @@ jobs:
       id-token: write
     with:
       version_type: commit
+      client_version: 'REPLACE_ME_CLIENT_VERSION' # TEMPORARY: e.g. 0.x.y+pr.NNN
     secrets: inherit
   checks:
     name: Checks
