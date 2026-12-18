@@ -189,10 +189,14 @@ jobs:
           # Stage into a clean dir so only the package + sidecars are uploaded,
           # under the same versioned filenames as the APT repo
           base="${{ steps.package.outputs.name }}"
+          # Artifact Registry rejects '+' in filenames, which commit/pr versions carry
+          # (e.g. 1.5.0+commit.3b37aae); release versions are plain X.Y.Z and stay unchanged.
+          safe="${base//+/-}"
           mkdir -p ./build/registry
-          cp "./build/packages/${base}" "./build/registry/${base}"
-          cp "./build/packages/${base}.asc" "./build/registry/${base}.asc"
-          cp "./build/packages/${base}.sha256" "./build/registry/${base}.sha256"
+          cp "./build/packages/${base}" "./build/registry/${safe}"
+          cp "./build/packages/${base}.asc" "./build/registry/${safe}.asc"
+          # The checksum file names the package, so rename it inside too.
+          sed "s|${base}|${safe}|g" "./build/packages/${base}.sha256" > "./build/registry/${safe}.sha256"
       - name: Publish into Google Artifact registry
         if: inputs.version_type == 'release' || contains(github.event.pull_request.labels.*.name, 'publish-binaries')
         uses: hoprnet/hopr-workflows/actions/upload-artifact-registry@621619750f6772109d7840a7013135c212925d58 # upload-artifact-registry-v2.0.0
