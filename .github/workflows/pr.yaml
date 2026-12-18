@@ -25,7 +25,7 @@ jobs:
       id-token: write
     with:
       version_type: commit
-      client_version: '1.5.1+commit.6eae094'
+      client_version: '1.5.1+commit.532b8f8'
     secrets: inherit
   checks:
     name: Checks
