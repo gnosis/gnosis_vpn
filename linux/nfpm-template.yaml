@@ -21,7 +21,7 @@ overrides:
     depends:
       - libc6
       - systemd
-      - iptables
+      - iproute2
       - logrotate
       - ca-certificates
       - libwebkit2gtk-4.1-0
@@ -33,7 +33,7 @@ overrides:
   rpm:
     depends:
       - systemd
-      - iptables
+      - iproute
       - logrotate
       - ca-certificates
       - webkit2gtk4.1
