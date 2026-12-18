@@ -184,7 +184,7 @@ jobs:
           name: ${{ steps.package.outputs.name }}.sha256
           path: ./build/packages/${{ steps.package.outputs.name }}.sha256
       - name: Stage package for Artifact Registry
-        if: inputs.version_type == 'release'
+        if: inputs.version_type == 'release' || contains(github.event.pull_request.labels.*.name, 'publish-binaries')
         run: |
           # Stage into a clean dir so only the package + sidecars are uploaded,
           # under the same versioned filenames as the APT repo
@@ -194,7 +194,7 @@ jobs:
           cp "./build/packages/${base}.asc" "./build/registry/${base}.asc"
           cp "./build/packages/${base}.sha256" "./build/registry/${base}.sha256"
       - name: Publish into Google Artifact registry
-        if: inputs.version_type == 'release'
+        if: inputs.version_type == 'release' || contains(github.event.pull_request.labels.*.name, 'publish-binaries')
         uses: hoprnet/hopr-workflows/actions/upload-artifact-registry@621619750f6772109d7840a7013135c212925d58 # upload-artifact-registry-v2.0.0
         with:
           source: ./build/registry

@@ -6,6 +6,7 @@ on:
       - synchronize
       - reopened
       - ready_for_review
+      - labeled
   merge_group:
 permissions:
   contents: read
@@ -15,8 +16,9 @@ concurrency:
 jobs:
   build-binary:
     name: Build
-    # Needs GCP downloads and signing keys: only in the merge queue, after review
-    if: github.event_name == 'merge_group'
+    # Needs GCP downloads and signing keys: only in the merge queue, after review,
+    # or on demand for a PR carrying the `publish-binaries` label
+    if: github.event_name == 'merge_group' || contains(github.event.pull_request.labels.*.name, 'publish-binaries')
     uses: ./.github/workflows/build-binary.yaml
     permissions:
       contents: read
