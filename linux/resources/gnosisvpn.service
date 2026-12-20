@@ -25,6 +25,8 @@ ExecStart=/usr/bin/gnosis_vpn-root
 # Restart configuration
 Restart=always
 RestartSec=5s
+# Root keeps the killswitch on SIGUSR1; SIGTERM from a plain stop lifts it.
+RestartKillSignal=SIGUSR1
 
 # Process management
 TimeoutStopSec=30
@@ -35,6 +37,11 @@ SyslogIdentifier=gnosisvpn
 # /run/gnosisvpn: the control socket, the daemon lock and the crash-recovery state
 RuntimeDirectory=gnosisvpn
 RuntimeDirectoryMode=0755
+# The teardown record must outlive a crash or restart; it dies at reboot with the kernel state it lists.
+RuntimeDirectoryPreserve=yes
+
+# /var/lib/gnosisvpn: the persisted killswitch state and the installer markers; writable despite ProtectSystem=strict
+StateDirectory=gnosisvpn
 
 # /var/log/gnosisvpn: systemd recreates it if missing, a deleted log dir must not keep the service down
 LogsDirectory=gnosisvpn
