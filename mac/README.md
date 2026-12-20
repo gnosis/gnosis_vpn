@@ -160,6 +160,9 @@ user asks for a connection; that worker keeps its identity under the user's own 
     like to administer your computer" prompt
   - An upgrade deletes `/etc/sudoers.d/gnosis-vpn`; the `gnosisvpn` group and service user from older installs stay
     until `uninstall.sh` removes them
+  - The worker runs under a bare gid, `GNOSISVPN_WORKER_GID` in the LaunchDaemon plist: postinstall picks one that no
+    group record and no user's primary group claims, read with `dscl` only, and an upgrade keeps it. pf lets the
+    worker's traffic out by that gid
 
 - **Permission Structure**:
   - Configuration files: `root:wheel`, world-readable (`644`)
