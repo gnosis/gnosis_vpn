@@ -74,6 +74,8 @@ INSTALLED_LOG_DIR_PATH="/Library/Logs/GnosisVPN"
 INSTALLED_LIB_DIR_PATH="/Library/Application Support/GnosisVPN"
 LAUNCHD_PLIST_PATH="/Library/LaunchDaemons/com.gnosisvpn.gnosisvpnclient.plist"
 LAUNCHD_SERVICE="system/com.gnosisvpn.gnosisvpnclient"
+# Root's killswitch state and the installer markers; root trusts them only in a root-only dir.
+KILLSWITCH_DIR="$(join_path "$TARGET_VOLUME" "/var/db/gnosisvpn")"
 
 # Set by migrate_legacy_identity; gate the service bootstrap.
 MIGRATION_FAILED=false
@@ -1220,6 +1222,11 @@ set_permissions() {
     chown root:wheel "$state_dir"
     chmod 755 "$state_dir"
     log_info "State directory created: $state_dir"
+
+    mkdir -p "$KILLSWITCH_DIR"
+    chown root:wheel "$KILLSWITCH_DIR"
+    chmod 700 "$KILLSWITCH_DIR"
+    log_info "Killswitch state directory set to root:wheel 0700: $KILLSWITCH_DIR"
     log_success "Permissions and ownership set"
 }
 
