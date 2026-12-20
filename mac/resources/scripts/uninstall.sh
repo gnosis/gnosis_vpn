@@ -209,6 +209,14 @@ write_uninstall_marker() {
     fi
 }
 
+# A plain uninstall keeps the killswitch settings for a reinstall; the markers only matter to a running root.
+remove_killswitch_state() {
+    [[ -d $KILLSWITCH_DIR ]] || return 0
+    log_info "Removing killswitch state: $KILLSWITCH_DIR"
+    rm -f "$KILLSWITCH_DIR/killswitch.json" "$KILLSWITCH_DIR/upgrade-pending" "$KILLSWITCH_DIR/uninstall-pending"
+    rmdir "$KILLSWITCH_DIR" 2>/dev/null || log_warn "$KILLSWITCH_DIR is not empty and was kept"
+}
+
 # Stop running processes
 stop_processes() {
     log_info "Checking for running Gnosis VPN processes..."
@@ -433,7 +441,7 @@ verify_uninstall() {
 
     if [[ $PURGE == true ]]; then
         local dir
-        for dir in "$CONFIG_DIR" "$LOG_DIR" "$STATE_DIR/installer" /Users/*/Library/Caches/GnosisVPN; do
+        for dir in "$CONFIG_DIR" "$LOG_DIR" "$STATE_DIR/installer" "$KILLSWITCH_DIR" /Users/*/Library/Caches/GnosisVPN; do
             if [[ -d $dir ]]; then
                 log_error "Directory still exists: $dir"
                 errors=$((errors + 1))
@@ -512,6 +520,7 @@ print_summary() {
         echo "  ✓ Configuration (backed up to ~/gnosis-vpn-config-backup-*)"
         echo "  ✓ Service and installation logs"
         echo "  ✓ Installer choices"
+        echo "  ✓ Killswitch settings"
         echo "  ✓ Every user's caches, logs and app data"
     fi
     echo ""
@@ -519,7 +528,7 @@ print_summary() {
     echo "  - Per-user identities: ~/Library/Application Support/GnosisVPN/ (the keys to your funds)"
     echo "  - $STATE_DIR (updater state, legacy identity backups)"
     if [[ $PURGE == false ]]; then
-        echo "  - Configuration, logs and every user's app data (remove with: sudo $0 --purge)"
+        echo "  - Configuration, logs, killswitch settings and every user's app data (remove with: sudo $0 --purge)"
     fi
     echo ""
     echo "To reinstall, download and run the installer again."
@@ -543,6 +552,7 @@ main() {
         remove_config
         remove_logs
         rm -rf "$STATE_DIR/installer"
+        remove_killswitch_state
         purge_user_data
     fi
     remove_sudo_privileges

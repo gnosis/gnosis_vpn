@@ -109,6 +109,8 @@ if [[ $IS_PURGE == "true" ]]; then
 
     # A purge forgets an unfinished network move; the per-user identities it would have copied stay where they are.
     rm -f /var/lib/gnosisvpn/network-switch-pending
+    # A plain remove keeps the killswitch settings for a reinstall; the markers only matter to a running root.
+    rm -f /var/lib/gnosisvpn/killswitch.json /var/lib/gnosisvpn/upgrade-pending /var/lib/gnosisvpn/uninstall-pending
     preserve_legacy_identity
     # Whatever is left is unknown to this script; it stays rather than risk a key (GNO-1005).
     if [[ -d /var/lib/gnosisvpn ]] && ! rmdir /var/lib/gnosisvpn 2>/dev/null; then
