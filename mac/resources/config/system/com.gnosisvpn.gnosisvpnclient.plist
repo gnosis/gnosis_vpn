@@ -76,6 +76,9 @@
         <string>__RUST_LOG__</string>
         <key>RUST_BACKTRACE</key>
         <string>full</string>
+        <!-- pf passes the worker by this gid; postinstall picks one no group or user record claims -->
+        <key>GNOSISVPN_WORKER_GID</key>
+        <string>__WORKER_GID__</string>
     </dict>
 
     <!-- Security -->

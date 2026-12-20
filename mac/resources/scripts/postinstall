@@ -76,6 +76,9 @@ LAUNCHD_PLIST_PATH="/Library/LaunchDaemons/com.gnosisvpn.gnosisvpnclient.plist"
 LAUNCHD_SERVICE="system/com.gnosisvpn.gnosisvpnclient"
 # Root's killswitch state and the installer markers; root trusts them only in a root-only dir.
 KILLSWITCH_DIR="$(join_path "$TARGET_VOLUME" "/var/db/gnosisvpn")"
+# Worker gid search range; starts at the Linux worker socket mark 0x6776, far from system and legacy (206) gids.
+readonly WORKER_GID_FIRST=26486
+readonly WORKER_GID_LAST=27485
 
 # Set by migrate_legacy_identity; gate the service bootstrap.
 MIGRATION_FAILED=false
@@ -92,6 +95,8 @@ TOOLKIT_NEXT=""
 PENDING_SWITCH_FILE="${INSTALLED_LIB_DIR_PATH}/network-switch-pending"
 # Console user, resolved once in main: the migration, the validation probes and the app launch share it.
 CURRENT_USER=""
+# Set by resolve_worker_gid, written into the LaunchDaemon plist.
+WORKER_GID=""
 
 # Rollback mechanism
 ROLLBACK_STEPS=()
@@ -574,6 +579,35 @@ Then start the service:               ${start_step}
 EOF
 }
 
+# pf matches the effective gid only, so a gid no group record or primary gid claims is the worker's alone; dscl reads only.
+resolve_worker_gid() {
+    local claimed existing gid
+    if ! claimed=$({ dscl . -list /Groups PrimaryGroupID && dscl . -list /Users PrimaryGroupID; } | awk '{ print $NF }'); then
+        log_error "Could not read the group and user records to pick the worker gid"
+        return 1
+    fi
+
+    existing=$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:GNOSISVPN_WORKER_GID" "$LAUNCHD_PLIST_PATH" 2>/dev/null || true)
+    if [[ $existing =~ ^[0-9]+$ ]] && ! grep -qx "$existing" <<<"$claimed"; then
+        WORKER_GID="$existing"
+        log_info "Keeping worker gid $WORKER_GID"
+        return 0
+    fi
+    if [[ -n $existing ]]; then
+        log_warn "Worker gid '$existing' is claimed by a group or user record, picking a new one"
+    fi
+
+    for ((gid = WORKER_GID_FIRST; gid <= WORKER_GID_LAST; gid++)); do
+        if ! grep -qx "$gid" <<<"$claimed"; then
+            WORKER_GID="$gid"
+            log_info "Picked worker gid $WORKER_GID"
+            return 0
+        fi
+    done
+    log_error "No unclaimed worker gid between $WORKER_GID_FIRST and $WORKER_GID_LAST"
+    return 1
+}
+
 # Configure plist with runtime values
 configure_plist() {
     local source_plist="$1"
@@ -631,7 +665,9 @@ install_launchd_service() {
     else
         blokli_url="https://blokli.${network_prefix}.${network_env}.gnosisvpn.io"
     fi
-    sed -i '' "s|__RUST_LOG__|${rust_log}|g; s|__BLOKLI_URL__|${blokli_url}|g;" "$source_plist"
+    # Before the plist below is replaced: an upgrade keeps the gid it holds.
+    resolve_worker_gid || return 1
+    sed -i '' "s|__RUST_LOG__|${rust_log}|g; s|__BLOKLI_URL__|${blokli_url}|g; s|__WORKER_GID__|${WORKER_GID}|g;" "$source_plist"
 
     # Handle existing service (for updates/reinstalls)
     local service_was_running=false
