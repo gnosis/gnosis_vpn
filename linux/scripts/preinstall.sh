@@ -27,6 +27,14 @@ if [[ -n ${DPKG_MAINTSCRIPT_NAME:-} ]] && command -v dpkg-maintscript-helper >/d
     done
 fi
 
+# Root keeps the killswitch on it at SIGTERM; rpm %pre gets 2+ on upgrade, deb's old prerm wrote it already.
+if [[ ${1:-} =~ ^[0-9]+$ && $1 -ge 2 ]]; then
+    version=$(cat /etc/gnosisvpn/version.txt 2>/dev/null || echo unknown)
+    if ! { install -d -m 0755 /var/lib/gnosisvpn && printf '%s\n' "$version" >/var/lib/gnosisvpn/upgrade-pending; }; then
+        echo "$LOG_PREFIX WARNING: Could not write /var/lib/gnosisvpn/upgrade-pending" >&2
+    fi
+fi
+
 # Stop running service to prevent file conflicts during upgrade
 # deb-systemd-invoke honours policy-rc.d on Debian; rpm/pacman hosts only have systemctl.
 SYSTEMD_INVOKE=systemctl

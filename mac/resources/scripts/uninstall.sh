@@ -28,6 +28,8 @@ LOG_DIR="/Library/Logs/GnosisVPN"
 SHARE_DIR="/usr/local/share/gnosisvpn"
 STATE_DIR="/Library/Application Support/GnosisVPN"
 CACHE_DIR="/Library/Caches/GnosisVPN"
+# Root's killswitch state and the installer markers
+KILLSWITCH_DIR="/var/db/gnosisvpn"
 APP_ID="com.gnosisvpn.gnosisvpnclient"
 
 PURGE=false
@@ -196,9 +198,21 @@ remove_sudo_privileges() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/process-control.sh"
 
+# Root lifts the killswitch on it at SIGTERM, lockdown or not, and deletes it at its next start.
+write_uninstall_marker() {
+    local version
+    version=$(cat "$CONFIG_DIR/version.txt" 2>/dev/null || echo unknown)
+    if install -d -m 0700 -o root -g wheel "$KILLSWITCH_DIR" && printf '%s\n' "$version" >"$KILLSWITCH_DIR/uninstall-pending"; then
+        log_info "Uninstall marker written: $KILLSWITCH_DIR/uninstall-pending"
+    else
+        log_warn "Could not write $KILLSWITCH_DIR/uninstall-pending; the killswitch may stay up until reboot"
+    fi
+}
+
 # Stop running processes
 stop_processes() {
     log_info "Checking for running Gnosis VPN processes..."
+    write_uninstall_marker
     stop_vpn_service
     stop_ui_app
     echo ""
