@@ -60,6 +60,11 @@ if systemctl is-enabled --quiet gnosisvpn.service 2>/dev/null; then
     echo "$LOG_PREFIX SUCCESS: Service disabled successfully"
 fi
 
+if systemctl is-enabled --quiet gnosisvpn-early-boot.service 2>/dev/null; then
+    echo "$LOG_PREFIX INFO: Disabling gnosisvpn-early-boot.service..."
+    "$SYSTEMD_HELPER" disable gnosisvpn-early-boot.service || true
+fi
+
 # Stop log rotation timer and any logrotate run it has in flight
 for unit in gnosisvpn-logrotate.timer gnosisvpn-logrotate.service; do
     if systemctl is-active --quiet "$unit" 2>/dev/null; then

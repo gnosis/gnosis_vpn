@@ -816,6 +816,9 @@ enable_and_start_systemd_service() {
     systemctl unmask gnosisvpn.service || true
     echo "$LOG_PREFIX INFO: Enabling gnosisvpn-logrotate.timer..."
     systemctl enable --now gnosisvpn-logrotate.timer || true
+    # Enabled even when the migration gate below holds the service back, so a later manual enable gets it too.
+    echo "$LOG_PREFIX INFO: Enabling gnosisvpn-early-boot.service..."
+    systemctl enable gnosisvpn-early-boot.service || true
     # Starting now, or at the next boot, would generate a fresh identity and turn the retry path into a conflict.
     if [[ $MIGRATION_FAILED == true ]]; then
         echo "$LOG_PREFIX WARNING: Not enabling or starting gnosisvpn.service: the identity migration failed (see the end of this output)"
