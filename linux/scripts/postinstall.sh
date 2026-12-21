@@ -589,6 +589,15 @@ toolkit_options() {
     echo "$TOOLKIT_NEXT" | awk -F' [|] ' '{ for (i = 1; i <= NF; i++) printf "  %d. %s\n", i, $i }'
 }
 
+# Carries config.toml's lan_lockdown into root's killswitch state; needs no desktop user, so it never waits for seat0.
+migrate_root_layout() {
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet gnosisvpn.service 2>/dev/null; then
+        echo "$LOG_PREFIX INFO: Stopping gnosisvpn.service before the layout migration..."
+        systemctl stop gnosisvpn.service || true
+    fi
+    /usr/bin/gnosis_vpn-migrate layout || echo "$LOG_PREFIX WARNING: layout relocation reported problems, see $MIGRATE_LOG" >&2
+}
+
 # Moves the legacy /var/lib/gnosisvpn/.config identity into the installing user's home, then off a replaced network; a failure keeps the service stopped.
 migrate_legacy_identity() {
     # preinstall stops it too; repeated so the migration never runs against a live service.
@@ -853,6 +862,8 @@ main() {
     remove_legacy_env_keys
     # TODO: remove the removal code by June 2027 (see remove_pre_0_96_log).
     remove_pre_0_96_log "$@"
+    # Before the config link moves: a network switch must carry the old network's lan_lockdown.
+    migrate_root_layout
     configure_network_selection
     # TODO: remove the removal code by December 2026 (see remove_legacy_apt_mirror).
     remove_legacy_apt_mirror
