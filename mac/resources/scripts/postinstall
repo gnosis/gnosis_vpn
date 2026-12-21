@@ -1635,6 +1635,9 @@ main() {
 
     log_section "Installation Type: $installation_type"
 
+    # The payload already put the new migrate in $BIN_DIR; lan_lockdown must leave config-<net>.toml before the templates overwrite it.
+    "$BIN_DIR/gnosis_vpn-migrate" layout || log_warn "layout relocation reported problems, see ${MIGRATE_LOG}"
+
     backup_config "$installation_type"
     copy_uninstall
 
