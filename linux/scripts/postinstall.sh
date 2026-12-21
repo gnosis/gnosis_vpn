@@ -805,7 +805,7 @@ warn_if_dns_not_diverted() {
         return 0
     fi
 
-    echo "$LOG_PREFIX WARNING: While connected, DNS queries keep using the host resolver instead of the tunnel; with 'lan_lockdown = true' they are blocked."
+    echo "$LOG_PREFIX WARNING: While the killswitch is up, DNS queries to the host resolver outside the tunnel are dropped, so name resolution fails until DNS is diverted."
     if [[ $resolved_running == true ]]; then
         echo "$LOG_PREFIX WARNING: systemd-resolved is running, but $RESOLV_CONF does not point at its local stub, so applications bypass the per-interface tunnel DNS."
         echo "$LOG_PREFIX WARNING: To divert DNS: 'sudo ln -sf /run/systemd/resolve/stub-resolv.conf $RESOLV_CONF', then reconnect."
