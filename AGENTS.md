@@ -1,7 +1,7 @@
 # gnosis_vpn (installer)
 
 Packages the client, app and toolkit into the Linux `.deb`/`.rpm` and the macOS `.pkg`, and publishes them (APT, GCS
-bucket, GitHub releases, IPFS). Settled trade-offs and their evidence live in
+bucket, GitHub releases, IPFS). Settled trade-offs and their reasons live in
 [`docs/design-decisions.md`](docs/design-decisions.md).
 
 ## Invariants

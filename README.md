@@ -431,8 +431,7 @@ The `Update GeoIP` workflow (`.github/workflows/update-geoip.yaml`) runs the tok
 manual dispatch, with the `IPINFO_TOKEN` repository secret. It publishes the fresh trim as
 `gs://download.gnosisvpn.io/geoip/geoip-country-<YYYYMMDD>.mmdb`, overwrites `latest.mmdb` and keeps the newest 30 dated
 copies. The run fails rather than republishing the bucket's own copy. When builds that ship the database fail with
-`No GeoIP database
-available`, check that `latest.mmdb` exists in the bucket and dispatch `Update GeoIP` if not; build
+`No GeoIP database available`, check that `latest.mmdb` exists in the bucket and dispatch `Update GeoIP` if not; build
 jobs have no `IPINFO_TOKEN` to fall back on. The attribution notice ships beside the file as `geoip.NOTICE` and in the
 Debian copyright file.
 
@@ -673,8 +672,8 @@ flowchart TD
 
 - **Setup fails with "client X speaks protocol N, app Y speaks M"**: `scripts/check-ipc-compat.sh` blocks snapshot and
   release builds whose client and app disagree on the IPC protocol. The fix is an app release that bumps its
-  `gnosis_vpn-client` ref, not the check. It cannot see an app `+pr.N` built from a later commit than its merge
-  (GNO-1445) or a client tag that differs from its built commit (GNO-1446).
+  `gnosis_vpn-client` ref, not the check. It misses an app `+pr.N` built from a commit after its merge, and a client tag
+  whose built commit differs from the tagged one.
 - **A PR build keeps the old toolkit, client or app**: Setup takes the newest uploaded `+pr.N` from the registry. The
   sibling repo uploads it from its `Merge PR` run, not from the push to main. Wait for that run, then rerun the whole
   workflow: `gh run rerun --failed` reuses the old Setup outputs.
