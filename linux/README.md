@@ -10,6 +10,9 @@ tunnel DNS. On hosts where neither manages the resolver, queries stay on the hos
 warning. Never pull a resolver manager in as a package dependency: apt installs it while the network stack is running,
 and the resolver configuration is lost until NetworkManager restarts (GNO-898).
 
+When `gnosis_vpn-root` logs `dns=none` or "failed to resolve blokli host" right after an install, the host resolver was
+already gone: check `/etc/resolv.conf` before suspecting Blokli.
+
 ## Testing
 
 ### Prerequisites
