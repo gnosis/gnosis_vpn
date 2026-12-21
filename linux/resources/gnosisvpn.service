@@ -27,6 +27,8 @@ Restart=always
 RestartSec=5s
 # Root keeps the killswitch on SIGUSR1; SIGTERM from a plain stop lifts it.
 RestartKillSignal=SIGUSR1
+# Stop signals go to root only; root stops the worker.
+KillMode=mixed
 
 # Process management
 TimeoutStopSec=30
