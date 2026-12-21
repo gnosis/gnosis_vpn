@@ -88,6 +88,8 @@ SWITCH_FAILED=false
 TOOLKIT_NEXT=""
 # The replaced networks moves are leaving, oldest first; appended before config.toml moves, removed once every identity followed.
 PENDING_SWITCH_FILE="${INSTALLED_LIB_DIR_PATH}/network-switch-pending"
+# Written by `gnosis_vpn-update install --no-launch`; consumed once, by the launch step.
+NO_LAUNCH_FILE="${INSTALLED_LIB_DIR_PATH}/installer/no_launch"
 # Console user, resolved once in main: the migration, the validation probes and the app launch share it.
 CURRENT_USER=""
 
@@ -1645,7 +1647,12 @@ main() {
     print_summary "$installation_type"
 
     # Launch UI application (best-effort; guarded internally so it cannot fail)
-    launch_app
+    if [[ -f "$NO_LAUNCH_FILE" && ! -L "$NO_LAUNCH_FILE" ]]; then
+        rm -f "$NO_LAUNCH_FILE" || true
+        log_info "UI launch skipped: the updater asked for the app to stay closed"
+    else
+        launch_app
+    fi
     # Installer.app still reports success; this block (postinstall.log) is the only place the user learns why the service is down.
     print_migration_failure
 
