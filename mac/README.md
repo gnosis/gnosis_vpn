@@ -51,6 +51,13 @@ The network and log-level groups in the installer's Customize pane work like rad
 unticks the current one. Both start on the previous install's choices, which `postinstall` records in
 `/Library/Application Support/GnosisVPN/installer/installed.plist`, so clicking through an update keeps them.
 
+### Leaving the app closed
+
+`postinstall` ends by opening Gnosis VPN. It skips that once when the file
+`/Library/Application Support/GnosisVPN/installer/no_launch` exists, and deletes the file. The updater writes it for
+`gnosis_vpn-update install --no-launch`, which the app runs for an update it installs while quitting. Nothing else about
+the install changes.
+
 ### Installation Locations
 
 After installation, files are located at:
