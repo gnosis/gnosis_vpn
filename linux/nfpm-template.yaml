@@ -84,8 +84,6 @@ contents:
       mode: 0755
       owner: root
       group: root
-  # Polls `gnosis_vpn-ctl telemetry` and pushes the client's metrics to an OTLP/HTTP collector. Not started by the package: an
-  # operator runs it (e.g. as a systemd unit) with --endpoint; it needs no privileges beyond access to the service socket.
   - src: ./build/download/gnosis_vpn-telemetry
     dst: /usr/bin/gnosis_vpn-telemetry
     file_info:
