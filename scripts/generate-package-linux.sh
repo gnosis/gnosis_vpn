@@ -84,7 +84,7 @@ check_platform_prerequisites() {
     fi
     # Named separately from the client binaries: these go missing when the toolkit version predates the Linux artifacts.
     local toolkit_binary
-    for toolkit_binary in gnosis_vpn-update gnosis_vpn-migrate; do
+    for toolkit_binary in gnosis_vpn-update gnosis_vpn-migrate gnosis_vpn-telemetry; do
         if [[ ! -f "${BINARY_DIR}/${toolkit_binary}" ]]; then
             log_error "Toolkit binary not found: ${BINARY_DIR}/${toolkit_binary}"
             log_error "Run 'just download ${GNOSISVPN_DISTRIBUTION} ${GNOSISVPN_ARCHITECTURE}' first"

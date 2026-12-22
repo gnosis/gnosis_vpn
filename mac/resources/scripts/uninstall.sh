@@ -77,7 +77,7 @@ print_banner() {
 # Confirm uninstallation
 confirm_uninstall() {
     echo "This will remove:"
-    echo "  - Binaries: $BIN_DIR/gnosis_vpn-root, $BIN_DIR/gnosis_vpn-worker, $BIN_DIR/gnosis_vpn-ctl, $BIN_DIR/gnosis_vpn-update, $BIN_DIR/gnosis_vpn-migrate, $BIN_DIR/gnosis_vpn-manager"
+    echo "  - Binaries: $BIN_DIR/gnosis_vpn-root, $BIN_DIR/gnosis_vpn-worker, $BIN_DIR/gnosis_vpn-ctl, $BIN_DIR/gnosis_vpn-update, $BIN_DIR/gnosis_vpn-migrate, $BIN_DIR/gnosis_vpn-telemetry, $BIN_DIR/gnosis_vpn-manager"
     echo "  - Launchd service: /Library/LaunchDaemons/com.gnosisvpn.gnosisvpnclient.plist"
     echo "  - Log rotation timer: /Library/LaunchDaemons/com.gnosisvpn.newsyslog.plist"
     echo "  - Update downloads: $CACHE_DIR"
@@ -276,7 +276,7 @@ remove_binaries() {
 
     local removed=0
 
-    for binary in "gnosis_vpn-root" "gnosis_vpn-worker" "gnosis_vpn-ctl" "gnosis_vpn-update" "gnosis_vpn-migrate" "gnosis_vpn-manager"; do
+    for binary in "gnosis_vpn-root" "gnosis_vpn-worker" "gnosis_vpn-ctl" "gnosis_vpn-update" "gnosis_vpn-migrate" "gnosis_vpn-telemetry" "gnosis_vpn-manager"; do
         if [[ -f "$BIN_DIR/$binary" ]]; then
             rm -f "$BIN_DIR/$binary"
             log_success "Removed $BIN_DIR/$binary"
@@ -372,30 +372,13 @@ verify_uninstall() {
 
     local errors=0
 
-    if [[ -f "$BIN_DIR/gnosis_vpn-root" ]]; then
-        log_error "Binary still exists: $BIN_DIR/gnosis_vpn-root"
-        errors=$((errors + 1))
-    fi
-
-    if [[ -f "$BIN_DIR/gnosis_vpn-worker" ]]; then
-        log_error "Binary still exists: $BIN_DIR/gnosis_vpn-worker"
-        errors=$((errors + 1))
-    fi
-
-    if [[ -f "$BIN_DIR/gnosis_vpn-ctl" ]]; then
-        log_error "Binary still exists: $BIN_DIR/gnosis_vpn-ctl"
-        errors=$((errors + 1))
-    fi
-
-    if [[ -f "$BIN_DIR/gnosis_vpn-update" ]]; then
-        log_error "Binary still exists: $BIN_DIR/gnosis_vpn-update"
-        errors=$((errors + 1))
-    fi
-
-    if [[ -f "$BIN_DIR/gnosis_vpn-migrate" ]]; then
-        log_error "Binary still exists: $BIN_DIR/gnosis_vpn-migrate"
-        errors=$((errors + 1))
-    fi
+    local binary
+    for binary in gnosis_vpn-root gnosis_vpn-worker gnosis_vpn-ctl gnosis_vpn-update gnosis_vpn-migrate gnosis_vpn-telemetry; do
+        if [[ -f "$BIN_DIR/$binary" ]]; then
+            log_error "Binary still exists: $BIN_DIR/$binary"
+            errors=$((errors + 1))
+        fi
+    done
 
     if [[ -f "$BIN_DIR/gnosis_vpn-manager" ]]; then
         log_error "Management script still exists: $BIN_DIR/gnosis_vpn-manager"
