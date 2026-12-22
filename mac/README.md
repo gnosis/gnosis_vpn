@@ -68,6 +68,7 @@ After installation, files are located at:
   - `gnosis_vpn-ctl` - Control utility
   - `gnosis_vpn-update` - Self-updater utility
   - `gnosis_vpn-migrate` - Legacy identity migration (run by the installer, and by hand after a failed migration)
+  - `gnosis_vpn-telemetry` - Forwards the client's metrics to an OTLP/HTTP collector (not started by the installer)
 - Application: `/Applications/Gnosis VPN.app`
 - Configuration: `/etc/gnosisvpn/config.toml`
 - Per-user identity: `~/Library/Application Support/GnosisVPN/networks/<network>/` (each user's own data)

@@ -1124,8 +1124,8 @@ update_binaries() {
     local installation_type="$1"
 
     log_info "Updating binaries..."
-    # Worker and ctl run as any user; root stays root-only; the two toolkit tools are installer/updater-run.
-    binaries_array=(gnosis_vpn-root:root:wheel:750 gnosis_vpn-worker:root:wheel:755 gnosis_vpn-ctl:root:wheel:755 gnosis_vpn-update:root:wheel:755 gnosis_vpn-migrate:root:wheel:755)
+    # Worker and ctl run as any user; root stays root-only; update and migrate are installer/updater-run; telemetry is run by whoever forwards metrics.
+    binaries_array=(gnosis_vpn-root:root:wheel:750 gnosis_vpn-worker:root:wheel:755 gnosis_vpn-ctl:root:wheel:755 gnosis_vpn-update:root:wheel:755 gnosis_vpn-migrate:root:wheel:755 gnosis_vpn-telemetry:root:wheel:755)
 
     # For fresh installations, just copy all binaries
     if [[ "$installation_type" == "fresh" ]]; then
@@ -1231,7 +1231,7 @@ verify_path() {
 
     # Binaries are already in /usr/local/bin which is typically in PATH
     log_success "Binaries installed to $BIN_DIR (typically in PATH)"
-    log_info "You should be able to run 'gnosis_vpn-root', 'gnosis_vpn-worker', 'gnosis_vpn-ctl', 'gnosis_vpn-update' and 'gnosis_vpn-migrate' from anywhere"
+    log_info "You should be able to run 'gnosis_vpn-root', 'gnosis_vpn-worker', 'gnosis_vpn-ctl', 'gnosis_vpn-update', 'gnosis_vpn-migrate' and 'gnosis_vpn-telemetry' from anywhere"
 }
 
 # Verify installation
@@ -1240,7 +1240,7 @@ verify_installation() {
 
     local errors=0
 
-    for binary in gnosis_vpn-root gnosis_vpn-worker gnosis_vpn-ctl gnosis_vpn-update gnosis_vpn-migrate; do
+    for binary in gnosis_vpn-root gnosis_vpn-worker gnosis_vpn-ctl gnosis_vpn-update gnosis_vpn-migrate gnosis_vpn-telemetry; do
         if [[ ! -x "$BIN_DIR/${binary}" ]]; then
             log_error "$BIN_DIR/${binary} binary not found or not executable"
             errors=$((errors + 1))

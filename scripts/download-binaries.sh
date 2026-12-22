@@ -138,10 +138,10 @@ prepare_build_dir() {
     log_success "Build directory prepared"
 }
 
-# The updater feeds the app's Updates tab; the migrator moves the legacy identity during postinstall.
+# The updater feeds the app's Updates tab; the migrator moves the legacy identity during postinstall; the telemetry forwarder pushes the client's metrics to an OTLP collector when started.
 download_toolkit_binaries() {
     local arch="$1" artifact
-    for artifact in gnosis_vpn-update gnosis_vpn-migrate; do
+    for artifact in gnosis_vpn-update gnosis_vpn-migrate gnosis_vpn-telemetry; do
         echo "Downloading gnosis_vpn-toolkit:${GNOSISVPN_TOOLKIT_VERSION}:${artifact}-${arch}"
         gcloud artifacts files download --destination="${BINARY_DIR}" \
             "gnosis_vpn-toolkit:${GNOSISVPN_TOOLKIT_VERSION}:${artifact}-${arch}" --local-filename="${artifact}" || {
