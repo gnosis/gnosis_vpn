@@ -138,7 +138,7 @@ prepare_build_dir() {
     log_success "Build directory prepared"
 }
 
-# The updater feeds the app's Updates tab; the migrator moves the legacy identity during postinstall; the telemetry forwarder pushes the client's metrics to an OTLP collector when started.
+# Toolkit tools ship from their own repo, so they come from its registry, not the client's.
 download_toolkit_binaries() {
     local arch="$1" artifact
     for artifact in gnosis_vpn-update gnosis_vpn-migrate gnosis_vpn-telemetry; do

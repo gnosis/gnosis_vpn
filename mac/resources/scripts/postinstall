@@ -1124,7 +1124,7 @@ update_binaries() {
     local installation_type="$1"
 
     log_info "Updating binaries..."
-    # Worker and ctl run as any user; root stays root-only; update and migrate are installer/updater-run; telemetry is run by whoever forwards metrics.
+    # Only root stays root-only; every other tool may be run by any user.
     binaries_array=(gnosis_vpn-root:root:wheel:750 gnosis_vpn-worker:root:wheel:755 gnosis_vpn-ctl:root:wheel:755 gnosis_vpn-update:root:wheel:755 gnosis_vpn-migrate:root:wheel:755 gnosis_vpn-telemetry:root:wheel:755)
 
     # For fresh installations, just copy all binaries
