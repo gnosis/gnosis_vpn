@@ -21,6 +21,21 @@ if [[ ${1:-} =~ ^[0-9]+$ && $1 -ge 1 ]]; then
     exit 0
 fi
 
+# Root reads the marker at SIGTERM to tell an upgrade or uninstall from a user stop, and deletes it at its next start.
+write_marker() {
+    local version
+    version=$(cat /etc/gnosisvpn/version.txt 2>/dev/null || echo unknown)
+    if ! { install -d -m 0755 /var/lib/gnosisvpn && printf '%s\n' "$version" >"/var/lib/gnosisvpn/$1"; }; then
+        echo "$LOG_PREFIX WARNING: Could not write /var/lib/gnosisvpn/$1" >&2
+    fi
+}
+
+# Before the stop below: deb prerm gets upgrade or remove, rpm %preun gets 0 on removal.
+case "${1:-}" in
+upgrade) write_marker upgrade-pending ;;
+remove | 0) write_marker uninstall-pending ;;
+esac
+
 # deb-systemd-* honour policy-rc.d and dpkg's enable state on Debian; rpm/pacman hosts only have systemctl.
 SYSTEMD_INVOKE=systemctl
 SYSTEMD_HELPER=systemctl
@@ -43,6 +58,11 @@ if systemctl is-enabled --quiet gnosisvpn.service 2>/dev/null; then
     echo "$LOG_PREFIX INFO: Disabling gnosisvpn.service service..."
     "$SYSTEMD_HELPER" disable gnosisvpn.service || true
     echo "$LOG_PREFIX SUCCESS: Service disabled successfully"
+fi
+
+if systemctl is-enabled --quiet gnosisvpn-early-boot.service 2>/dev/null; then
+    echo "$LOG_PREFIX INFO: Disabling gnosisvpn-early-boot.service..."
+    "$SYSTEMD_HELPER" disable gnosisvpn-early-boot.service || true
 fi
 
 # Stop log rotation timer and any logrotate run it has in flight

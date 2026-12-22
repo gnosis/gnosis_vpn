@@ -141,10 +141,11 @@ Uninstall:
 sudo apt remove gnosisvpn
 ```
 
-`remove` keeps `/etc/gnosisvpn` and `/var/lib/gnosisvpn`; `purge` removes `/etc/gnosisvpn` and moves the legacy identity
-directory and its backups (`/var/lib/gnosisvpn/.config*`) to `/var/backups/gnosisvpn/<timestamp>/`, readable by root
-only. The package never deletes key material: delete that backup by hand once the Safe is drained. Per-user identities
-under `~/.local/share/gnosisvpn/` are each user's own data and are never touched by install, remove or purge.
+`remove` keeps `/etc/gnosisvpn` and `/var/lib/gnosisvpn`; `purge` removes `/etc/gnosisvpn` and the killswitch settings
+(`/var/lib/gnosisvpn/killswitch.json`) and moves the legacy identity directory and its backups
+(`/var/lib/gnosisvpn/.config*`) to `/var/backups/gnosisvpn/<timestamp>/`, readable by root only. The package never
+deletes key material: delete that backup by hand once the Safe is drained. Per-user identities under
+`~/.local/share/gnosisvpn/` are each user's own data and are never touched by install, remove or purge.
 
 ### Fedora
 
@@ -176,16 +177,16 @@ Uninstall:
 sudo dnf remove gnosisvpn
 ```
 
-RPM has no separate purge, so `dnf remove` behaves like `apt purge` above: `/etc/gnosisvpn` and the logs are removed and
-the legacy identity is moved to `/var/backups/gnosisvpn/<timestamp>/`.
+RPM has no separate purge, so `dnf remove` behaves like `apt purge` above: `/etc/gnosisvpn`, the killswitch settings and
+the logs are removed and the legacy identity is moved to `/var/backups/gnosisvpn/<timestamp>/`.
 
 ### Per-user layout and identity migration
 
 The package creates no service account. `gnosisvpn.service` runs `gnosis_vpn-root` as root; the root process spawns
 `gnosis_vpn-worker` as whichever user asks for a connection, and that worker keeps its HOPR identity, safe and node
 database under the user's own home (`~/.local/share/gnosisvpn/networks/<network>/`). `/var/lib/gnosisvpn` only holds
-updater state and legacy backups. The systemd unit therefore allows writes under `/home` and `/var/home`
-(`ReadWritePaths`); a user whose home lives elsewhere needs that path added via a drop-in:
+updater state, the killswitch state and legacy backups. The systemd unit therefore allows writes under `/home` and
+`/var/home` (`ReadWritePaths`); a user whose home lives elsewhere needs that path added via a drop-in:
 
 ```sh
 sudo systemctl edit gnosisvpn

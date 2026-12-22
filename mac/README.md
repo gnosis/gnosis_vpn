@@ -141,9 +141,9 @@ By default the script removes the software (binaries, launchd service, app, upda
 sudoers file and `gnosisvpn` group older installers created) and keeps the configuration, logs and user data, so a
 reinstall picks up where it left off. It then asks whether to delete those as well; `sudo ./uninstall.sh --purge`
 answers yes without asking. A purge removes `/etc/gnosisvpn/` (backed up to `~/gnosis-vpn-config-backup-*`), the logs,
-the installer choices and every user's caches, logs and app data, including the ticket store (`tickets.redb`). It
-records a replaced network from the `config.toml` link in `network-switch-pending`, so the next install still moves
-identities off it.
+the installer choices, the killswitch settings (`/var/db/gnosisvpn/`) and every user's caches, logs and app data,
+including the ticket store (`tickets.redb`). It records a replaced network from the `config.toml` link in
+`network-switch-pending`, so the next install still moves identities off it.
 
 Identities are never deleted: the per-user `hopr.id`, `hopr.pass` and PIX state under
 `~/Library/Application Support/GnosisVPN/`, and the legacy identity backups in
@@ -168,6 +168,9 @@ user asks for a connection; that worker keeps its identity under the user's own 
     like to administer your computer" prompt
   - An upgrade deletes `/etc/sudoers.d/gnosis-vpn`; the `gnosisvpn` group and service user from older installs stay
     until `uninstall.sh` removes them
+  - The worker runs under a bare gid, `GNOSISVPN_WORKER_GID` in the LaunchDaemon plist: postinstall picks one that no
+    group record and no user's primary group claims, read with `dscl` only, and an upgrade keeps it. pf lets the
+    worker's traffic out by that gid
 
 - **Permission Structure**:
   - Configuration files: `root:wheel`, world-readable (`644`)

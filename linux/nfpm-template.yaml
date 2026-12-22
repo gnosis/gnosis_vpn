@@ -147,6 +147,8 @@ __GNOSIS_VPN_LINE_EXTRAS__
       group: root
   - src: ./linux/resources/gnosisvpn.service
     dst: /usr/lib/systemd/system/gnosisvpn.service
+  - src: ./linux/resources/gnosisvpn-early-boot.service
+    dst: /usr/lib/systemd/system/gnosisvpn-early-boot.service
   - src: ./linux/resources/gnosisvpn-logrotate.service
     dst: /usr/lib/systemd/system/gnosisvpn-logrotate.service
   - src: ./linux/resources/gnosisvpn-logrotate.timer

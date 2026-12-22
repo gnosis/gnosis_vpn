@@ -28,6 +28,8 @@ LOG_DIR="/Library/Logs/GnosisVPN"
 SHARE_DIR="/usr/local/share/gnosisvpn"
 STATE_DIR="/Library/Application Support/GnosisVPN"
 CACHE_DIR="/Library/Caches/GnosisVPN"
+# Root's killswitch state and the installer markers
+KILLSWITCH_DIR="/var/db/gnosisvpn"
 APP_ID="com.gnosisvpn.gnosisvpnclient"
 
 PURGE=false
@@ -196,9 +198,29 @@ remove_sudo_privileges() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/process-control.sh"
 
+# Root lifts the killswitch on it at SIGTERM, lockdown or not, and deletes it at its next start.
+write_uninstall_marker() {
+    local version
+    version=$(cat "$CONFIG_DIR/version.txt" 2>/dev/null || echo unknown)
+    if install -d -m 0700 -o root -g wheel "$KILLSWITCH_DIR" && printf '%s\n' "$version" >"$KILLSWITCH_DIR/uninstall-pending"; then
+        log_info "Uninstall marker written: $KILLSWITCH_DIR/uninstall-pending"
+    else
+        log_warn "Could not write $KILLSWITCH_DIR/uninstall-pending; the killswitch may stay up until reboot"
+    fi
+}
+
+# A plain uninstall keeps the killswitch settings for a reinstall; the markers only matter to a running root.
+remove_killswitch_state() {
+    [[ -d $KILLSWITCH_DIR ]] || return 0
+    log_info "Removing killswitch state: $KILLSWITCH_DIR"
+    rm -f "$KILLSWITCH_DIR/killswitch.json" "$KILLSWITCH_DIR/upgrade-pending" "$KILLSWITCH_DIR/uninstall-pending"
+    rmdir "$KILLSWITCH_DIR" 2>/dev/null || log_warn "$KILLSWITCH_DIR is not empty and was kept"
+}
+
 # Stop running processes
 stop_processes() {
     log_info "Checking for running Gnosis VPN processes..."
+    write_uninstall_marker
     stop_vpn_service
     stop_ui_app
     echo ""
@@ -402,7 +424,7 @@ verify_uninstall() {
 
     if [[ $PURGE == true ]]; then
         local dir
-        for dir in "$CONFIG_DIR" "$LOG_DIR" "$STATE_DIR/installer" /Users/*/Library/Caches/GnosisVPN; do
+        for dir in "$CONFIG_DIR" "$LOG_DIR" "$STATE_DIR/installer" "$KILLSWITCH_DIR" /Users/*/Library/Caches/GnosisVPN; do
             if [[ -d $dir ]]; then
                 log_error "Directory still exists: $dir"
                 errors=$((errors + 1))
@@ -481,6 +503,7 @@ print_summary() {
         echo "  ✓ Configuration (backed up to ~/gnosis-vpn-config-backup-*)"
         echo "  ✓ Service and installation logs"
         echo "  ✓ Installer choices"
+        echo "  ✓ Killswitch settings"
         echo "  ✓ Every user's caches, logs and app data"
     fi
     echo ""
@@ -488,7 +511,7 @@ print_summary() {
     echo "  - Per-user identities: ~/Library/Application Support/GnosisVPN/ (the keys to your funds)"
     echo "  - $STATE_DIR (updater state, legacy identity backups)"
     if [[ $PURGE == false ]]; then
-        echo "  - Configuration, logs and every user's app data (remove with: sudo $0 --purge)"
+        echo "  - Configuration, logs, killswitch settings and every user's app data (remove with: sudo $0 --purge)"
     fi
     echo ""
     echo "To reinstall, download and run the installer again."
@@ -512,6 +535,7 @@ main() {
         remove_config
         remove_logs
         rm -rf "$STATE_DIR/installer"
+        remove_killswitch_state
         purge_user_data
     fi
     remove_sudo_privileges

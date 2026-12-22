@@ -589,6 +589,15 @@ toolkit_options() {
     echo "$TOOLKIT_NEXT" | awk -F' [|] ' '{ for (i = 1; i <= NF; i++) printf "  %d. %s\n", i, $i }'
 }
 
+# Carries config.toml's lan_lockdown into root's killswitch state; needs no desktop user, so it never waits for seat0.
+migrate_root_layout() {
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet gnosisvpn.service 2>/dev/null; then
+        echo "$LOG_PREFIX INFO: Stopping gnosisvpn.service before the layout migration..."
+        systemctl stop gnosisvpn.service || true
+    fi
+    /usr/bin/gnosis_vpn-migrate layout || echo "$LOG_PREFIX WARNING: layout relocation reported problems, see $MIGRATE_LOG" >&2
+}
+
 # Moves the legacy /var/lib/gnosisvpn/.config identity into the installing user's home, then off a replaced network; a failure keeps the service stopped.
 migrate_legacy_identity() {
     # preinstall stops it too; repeated so the migration never runs against a live service.
@@ -796,7 +805,7 @@ warn_if_dns_not_diverted() {
         return 0
     fi
 
-    echo "$LOG_PREFIX WARNING: While connected, DNS queries keep using the host resolver instead of the tunnel; with 'lan_lockdown = true' they are blocked."
+    echo "$LOG_PREFIX WARNING: While the killswitch is up, DNS queries to the host resolver outside the tunnel are dropped, so name resolution fails until DNS is diverted."
     if [[ $resolved_running == true ]]; then
         echo "$LOG_PREFIX WARNING: systemd-resolved is running, but $RESOLV_CONF does not point at its local stub, so applications bypass the per-interface tunnel DNS."
         echo "$LOG_PREFIX WARNING: To divert DNS: 'sudo ln -sf /run/systemd/resolve/stub-resolv.conf $RESOLV_CONF', then reconnect."
@@ -816,6 +825,9 @@ enable_and_start_systemd_service() {
     systemctl unmask gnosisvpn.service || true
     echo "$LOG_PREFIX INFO: Enabling gnosisvpn-logrotate.timer..."
     systemctl enable --now gnosisvpn-logrotate.timer || true
+    # Enabled even when the migration gate below holds the service back, so a later manual enable gets it too.
+    echo "$LOG_PREFIX INFO: Enabling gnosisvpn-early-boot.service..."
+    systemctl enable gnosisvpn-early-boot.service || true
     # Starting now, or at the next boot, would generate a fresh identity and turn the retry path into a conflict.
     if [[ $MIGRATION_FAILED == true ]]; then
         echo "$LOG_PREFIX WARNING: Not enabling or starting gnosisvpn.service: the identity migration failed (see the end of this output)"
@@ -850,6 +862,8 @@ main() {
     remove_legacy_env_keys
     # TODO: remove the removal code by June 2027 (see remove_pre_0_96_log).
     remove_pre_0_96_log "$@"
+    # Before the config link moves: a network switch must carry the old network's lan_lockdown.
+    migrate_root_layout
     configure_network_selection
     # TODO: remove the removal code by December 2026 (see remove_legacy_apt_mirror).
     remove_legacy_apt_mirror

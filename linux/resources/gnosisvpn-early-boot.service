@@ -1,0 +1,19 @@
+[Unit]
+Description=Gnosis VPN early boot network blocker
+Documentation=https://docs.vpn.gnosis.eth.limo/
+DefaultDependencies=no
+Before=network-pre.target gnosisvpn.service
+Wants=network-pre.target
+# Debian's nftables.service flushes the whole ruleset, our table included.
+After=local-fs.target nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Blocks only when the persisted state says secured, lockdown or unreadable; otherwise exits untouched.
+ExecStart=/usr/bin/gnosis_vpn-root --early-boot-block
+SyslogIdentifier=gnosisvpn
+
+[Install]
+# gnosisvpn.service starts after network-online.target, too late to block the first packets.
+WantedBy=gnosisvpn.service

@@ -58,7 +58,7 @@ preserve_legacy_identity() {
 echo "$LOG_PREFIX INFO: Reloading systemd daemon..."
 systemctl daemon-reload || true
 # The unit files are gone; drop what systemd still remembers about them.
-systemctl reset-failed gnosisvpn-logrotate.timer gnosisvpn-logrotate.service 2>/dev/null || true
+systemctl reset-failed gnosisvpn-logrotate.timer gnosisvpn-logrotate.service gnosisvpn-early-boot.service 2>/dev/null || true
 
 # Check if this is a complete purge
 IS_PURGE=false
@@ -98,6 +98,7 @@ if [[ $IS_PURGE == "true" ]]; then
     fi
     rm -rf /var/lib/gnosisvpn-logrotate
     deb-systemd-helper purge gnosisvpn-logrotate.timer 2>/dev/null || true
+    deb-systemd-helper purge gnosisvpn-early-boot.service 2>/dev/null || true
 
     # rm -f unconditionally: dpkg or the admin may have removed it already.
     rm -f /etc/sysctl.d/99-gnosisvpn-bbr.conf
@@ -108,6 +109,8 @@ if [[ $IS_PURGE == "true" ]]; then
 
     # A purge forgets an unfinished network move; the per-user identities it would have copied stay where they are.
     rm -f /var/lib/gnosisvpn/network-switch-pending
+    # A plain remove keeps the killswitch settings for a reinstall; the markers only matter to a running root.
+    rm -f /var/lib/gnosisvpn/killswitch.json /var/lib/gnosisvpn/upgrade-pending /var/lib/gnosisvpn/uninstall-pending
     preserve_legacy_identity
     # Whatever is left is unknown to this script; it stays rather than risk a key (GNO-1005).
     if [[ -d /var/lib/gnosisvpn ]] && ! rmdir /var/lib/gnosisvpn 2>/dev/null; then
